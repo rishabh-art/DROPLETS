@@ -1,63 +1,43 @@
-# DROPLETS v3
+# DROPLETS v4
 
 ## Overview
 
-v3 retains v2's four-class mel-spectrogram CNN but augments each training recording and adds deeper normalization/dropout.
+v4 is a snapshot/continuation of v3's augmented mel-spectrogram CNN. The principal `model.py` implementation is substantially the same in the checked repository.
 
-## High-level intended flow
+## Intended flow
 
 ```text
-WAV
- -> 22.05 kHz load
- -> pad/truncate to 22,050 samples
- -> original / time stretch / pitch shift
- -> mel-spectrogram
- -> 128 x 128 array
- -> augmented CNN training
+Audio/ClassA-D
+ -> load at 22.05 kHz
+ -> pad/truncate to 22,050
+ -> original, time stretch, pitch shift
+ -> mel-spectrogram / dB / 128 x 128
+ -> Keras CNN
+ -> audio_classification_model.h5
 ```
 
 ## Repository layout
 
-- `model.py`: augmentation and training.
-- `record.py`/`classify.py`: capture/inference experiments.
-- `spectrogram.py`: feature support.
-- `defunctSpectrogram.py`: legacy/non-active spectrogram script.
-- `Audio/`, `spectrogram/`, `Classify/`: data/runtime artifacts.
+- `model.py`: principal training script.
+- `record.py`/`classify.py`: capture/inference support.
+- `spectrogram.py`, `defunctSpectrogram.py`: feature/legacy support.
+- `Audio/`, `spectrogram/`, `Classify/`: data and runtime assets.
+- `audio_classification_model.h5`: saved classifier.
 
-## Data preparation
+## Training implementation
 
-For each `Audio/ClassA`–`ClassD` file:
+`pad_or_truncate()` zero-pads or truncates to 22,050. `augment_audio()` returns original, time-stretched (`rate=1.1`), and pitch-shifted (`n_steps=4`) waveforms. `create_spectrogram()` makes a mel-spectrogram, dB-converts it, and resizes to 128 × 128.
 
-1. `librosa.load(file_path, sr=22050)`;
-2. pad/truncate to `target_length = 22050`;
-3. time stretch at `rate=1.1`;
-4. pitch shift by `n_steps=4`;
-5. retain original padded/truncated audio;
-6. create mel-spectrogram and resize to 128 × 128.
+Labels are enumerated from `ClassA`–`ClassD` and one-hot encoded.
 
-`pad_or_truncate()` uses zero padding or prefix truncation. Every variant is appended to `X` and is assigned the source class label.
+The network is Conv32-BN-pool → Conv64-BN-pool → Conv128-BN-pool → flatten → Dropout0.5 → Dense128 → Dense4 softmax. Training uses Adam/categorical cross-entropy/accuracy, 20 epochs, batch 32, and 20% validation.
 
-## Model
+## Changes from v3
 
-The architecture is:
+No clearly significant implementation difference exists between v3 and v4's principal `model.py`: target length, augmentation, feature shape, architecture, compile settings, epochs, and batch size are effectively aligned.
 
-```text
-Conv32 -> BatchNorm -> MaxPool
-Conv64 -> BatchNorm -> MaxPool
-Conv128 -> BatchNorm -> MaxPool
-Flatten -> Dropout(0.5) -> Dense128 -> Dense4 softmax
-```
+Supporting scripts/naming/assets are therefore the main snapshot differences in the checked repository. v4 should not be described as a proven architectural upgrade over v3 based only on this source.
 
-Adam/categorical cross-entropy/accuracy is used, with 20 epochs, batch size 32, and 20% validation split. The HDF5 model is saved as `audio_classification_model.h5`.
+## Scope
 
-## Feature representation
-
-`create_spectrogram(y,sr)` creates a mel-spectrogram, converts to dB, and resizes to 128 × 128. `np.resize` can repeat data if the source shape does not match exactly.
-
-## Changes from v2
-
-v2 augments no source waveforms and uses Conv32/64/64 plus Dense64. v3 adds three variants, fixed 22,050-sample length, BatchNormalization, Conv128, Dropout, and more training epochs.
-
-## Implementation notes
-
-`defunctSpectrogram.py` is not the active training path as indicated by its name. Relative paths and augmentation/reshape behavior depend on the process working directory and audio dimensions.
+v4 contains no checked volume formula or live Pi/mobile product loop. It remains primarily an audio-classification experiment and uses working-directory-relative paths.
