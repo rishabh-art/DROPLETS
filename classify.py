@@ -8,7 +8,7 @@ import tensorflow as tf
 from tensorflow.keras.models import load_model
 from tensorflow.keras.optimizers import Adam
 import tkinter as tk
-from tkinter import messagebox, StringVar
+from tkinter import messagebox
 from datetime import datetime
 
 # Constants and directories
@@ -54,44 +54,36 @@ def classify_audio():
 
 # Function to display results and prompt for feedback
 def show_result(predicted_class, confidence, prediction_probs, spectrogram):
-    def adjust_weights(feedback_score, spectrogram, actual_class):
-        # Use custom loss weights based on feedback
-        actual_class_index = classes.index(actual_class)
+    def adjust_weights(feedback_score, spectrogram):
         feedback_multiplier = feedback_score / 10  # Scale to -1 to 1
-        weight = max(0.5, 1 + feedback_multiplier)  # Ensure non-zero weight
+        true_class_index = classes.index(predicted_class)
 
-        # Create weighted labels for custom feedback training
-        y_train = tf.keras.utils.to_categorical([actual_class_index], num_classes=4) * weight
+        # Retrain the model with adjusted loss for reinforcement
+        X_train = spectrogram  # The spectrogram of the current sample
+        y_train = tf.keras.utils.to_categorical([true_class_index], num_classes=4)
         
-        # Compile model with normal learning rate
-        model.compile(optimizer=Adam(learning_rate=0.001), loss='categorical_crossentropy')
+        # Adjust learning rate based on feedback score
+        adjusted_lr = 0.001 * (1 + feedback_multiplier)
+        model.compile(optimizer=Adam(learning_rate=adjusted_lr), loss='categorical_crossentropy')
         
-        # Train model with this feedback-adjusted loss
-        model.fit(spectrogram, y_train, epochs=1, verbose=0)
+        # Train model on this single example with low epochs
+        model.fit(X_train, y_train, epochs=1, verbose=0)
         
         # Save the updated model
         model.save("audio_classification_model.h5")
         feedback_window.destroy()
         messagebox.showinfo("Feedback", "Thank you! Model updated.")
 
-    # Tkinter window for feedback
-    root.withdraw()
+    root.withdraw()  # Hide main window
     feedback_window = tk.Toplevel(root)
     tk.Label(feedback_window, text=f"Predicted: {predicted_class}\nConfidence: {confidence:.2f}").pack()
-
-    # Dropdown for actual class selection
-    actual_class_var = StringVar(feedback_window)
-    actual_class_var.set(predicted_class)  # Default value
-    tk.Label(feedback_window, text="Select actual class (if different):").pack()
-    tk.OptionMenu(feedback_window, actual_class_var, *classes).pack()
-
+    
     # Slider for feedback
     tk.Label(feedback_window, text="Rate the prediction accuracy (-10 to 10):").pack()
     feedback_scale = tk.Scale(feedback_window, from_=-10, to=10, orient="horizontal")
     feedback_scale.pack()
     
-    # Submit feedback with correct class and score
-    tk.Button(feedback_window, text="Submit Feedback", command=lambda: adjust_weights(feedback_scale.get(), spectrogram, actual_class_var.get())).pack()
+    tk.Button(feedback_window, text="Submit Feedback", command=lambda: adjust_weights(feedback_scale.get(), spectrogram)).pack()
 
 # Tkinter GUI setup
 root = tk.Tk()

@@ -1,68 +1,63 @@
-# DROPLETS v2
+# DROPLETS v3
 
 ## Overview
 
-v2 extends v1 into a saved, four-class desktop classifier. The intent is to train a Keras CNN, save it to disk, record live audio, classify the recording, display confidence, and use a feedback GUI to update the model.
+v3 retains v2's four-class mel-spectrogram CNN but augments each training recording and adds deeper normalization/dropout.
+
+## High-level intended flow
+
+```text
+WAV
+ -> 22.05 kHz load
+ -> pad/truncate to 22,050 samples
+ -> original / time stretch / pitch shift
+ -> mel-spectrogram
+ -> 128 x 128 array
+ -> augmented CNN training
+```
 
 ## Repository layout
 
-- `model.py`: dataset feature extraction and training.
-- `classify.py`: live record, inference, and feedback.
-- `record.py`: desktop dataset recorder.
-- `spectrogram.py`: spectrogram support.
-- `Audio/`: training datasets.
-- `spectrogram/` and `Classify/`: runtime/saved feature artifacts.
-- `audio_classification_model.h5`: saved classifier.
-- `feedback_log.txt`: feedback/log artifact.
+- `model.py`: augmentation and training.
+- `record.py`/`classify.py`: capture/inference experiments.
+- `spectrogram.py`: feature support.
+- `defunctSpectrogram.py`: legacy/non-active spectrogram script.
+- `Audio/`, `spectrogram/`, `Classify/`: data/runtime artifacts.
 
-## Intended runtime flow
+## Data preparation
+
+For each `Audio/ClassA`–`ClassD` file:
+
+1. `librosa.load(file_path, sr=22050)`;
+2. pad/truncate to `target_length = 22050`;
+3. time stretch at `rate=1.1`;
+4. pitch shift by `n_steps=4`;
+5. retain original padded/truncated audio;
+6. create mel-spectrogram and resize to 128 × 128.
+
+`pad_or_truncate()` uses zero padding or prefix truncation. Every variant is appended to `X` and is assigned the source class label.
+
+## Model
+
+The architecture is:
 
 ```text
-record.py / classify.py
-  -> WAV
-  -> librosa mel-spectrogram
-  -> dB + 128 x 128 resize
-  -> CNN
-  -> class/confidence
-  -> feedback GUI
-  -> one-sample model update
+Conv32 -> BatchNorm -> MaxPool
+Conv64 -> BatchNorm -> MaxPool
+Conv128 -> BatchNorm -> MaxPool
+Flatten -> Dropout(0.5) -> Dense128 -> Dense4 softmax
 ```
 
-## Training
+Adam/categorical cross-entropy/accuracy is used, with 20 epochs, batch size 32, and 20% validation split. The HDF5 model is saved as `audio_classification_model.h5`.
 
-`model.py` reads `base_dir = "Audio"` and `classes = ["ClassA","ClassB","ClassC","ClassD"]`. `create_spectrogram(file_path)` loads at 22.05 kHz, makes a mel-spectrogram, converts to dB, resizes to 128 × 128, and saves a timestamp-named `.npy` in `spectrogram/`.
+## Feature representation
 
-The arrays are reshaped to `(N,128,128,1)` and labels are four-way one-hot. The CNN is Conv32 → pool → Conv64 → pool → Conv64 → flatten → Dense64 → Dense4 softmax. It is trained for 10 epochs with Adam/categorical cross-entropy/accuracy and 20% validation.
+`create_spectrogram(y,sr)` creates a mel-spectrogram, converts to dB, and resizes to 128 × 128. `np.resize` can repeat data if the source shape does not match exactly.
 
-The model is saved to `audio_classification_model.h5`.
+## Changes from v2
 
-## Runtime classification
+v2 augments no source waveforms and uses Conv32/64/64 plus Dense64. v3 adds three variants, fixed 22,050-sample length, BatchNormalization, Conv128, Dropout, and more training epochs.
 
-`classify.py` loads the HDF5 model and creates output directories. `record_audio()` records three seconds at 44.1 kHz through SoundDevice, writes `Classify/recorded_audio.wav` with Wavio, and `create_spectrogram()` converts it to the same 128 × 128 × 1 representation.
+## Implementation notes
 
-`classify_audio()` calls `model.predict`, takes argmax, prints/shows confidence and probability vector. The Tkinter feedback window defaults actual class to the prediction and offers an accuracy slider from -10 to 10.
-
-## Feedback update
-
-`adjust_weights()`:
-
-1. maps actual class to index;
-2. converts slider score to `feedback_score/10`;
-3. creates weight `max(0.5,1+feedback_multiplier)`;
-4. scales a one-hot target;
-5. recompiles Adam 0.001/categorical cross-entropy;
-6. performs one fit epoch; and
-7. saves the model again.
-
-This is an online-feedback experiment. `feedback_log.txt` is present but the shown feedback callback does not clearly read or append it.
-
-## Data and path details
-
-- Relative paths are based on the process working directory.
-- Spectrogram `.npy` names use second-resolution timestamps and can collide.
-- The GUI creates `spectrogram/` and `Classify/` in the working directory.
-- `record.py` is for dataset collection rather than being the runtime model entry point.
-
-## Changes from v1
-
-v2 adds `ClassD` (a class for background audio), model saving, live desktop classification, and feedback updating. v1's root training is unsaved and has no root runtime GUI; v2's saved-model and feedback workflow is a significant increase in product-like structure.
+`defunctSpectrogram.py` is not the active training path as indicated by its name. Relative paths and augmentation/reshape behavior depend on the process working directory and audio dimensions.

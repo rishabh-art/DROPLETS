@@ -1,103 +1,101 @@
-# classify.py
-import os
-import librosa
-import numpy as np
-import sounddevice as sd
-import wavio
-import tensorflow as tf
-from tensorflow.keras.models import load_model
+import pyaudio
+import wave
 import tkinter as tk
-from tkinter import messagebox, StringVar, ttk
-from datetime import datetime
-import pyaudio  # Added to handle audio device selection
+from tkinter import ttk
+import time
+import os  # Import os to handle directory creation
 
-# Constants and directories
-classes = ["ClassA", "ClassB", "ClassC", "ClassD"]
-model = load_model("audio_classification_model.h5")
-classify_dir = "Classify"
-spectrogram_dir = "spectrogram"
-if not os.path.exists(classify_dir):
-    os.makedirs(classify_dir)
-if not os.path.exists(spectrogram_dir):
-    os.makedirs(spectrogram_dir)
-
-# Audio Recorder class to handle microphone device selection
 class AudioRecorder:
-    def __init__(self, root):
+    def __init__(self):
         self.chunk = 1024
         self.format = pyaudio.paInt16
         self.channels = 1
         self.rate = 44100
         self.record_seconds = 5
         self.p = pyaudio.PyAudio()
-
-        self.label = tk.Label(root, text="Select Input Device:")
+        
+        self.root = tk.Tk()
+        self.root.title("Sound Recorder")
+        
+        self.label = tk.Label(self.root, text="Select Sound Type:")
         self.label.pack()
         
-        self.device_var = tk.IntVar()
-        self.device_dropdown = ttk.Combobox(root, textvariable=self.device_var)
-        self.device_dropdown['values'] = self.list_input_devices()
-        self.device_dropdown.pack()
+        self.sound_type = tk.StringVar()
+        self.sound_type.set("Tap")
         
-        self.input_device_index = None  # Initialize device index
+        # Updated dropdown values to include 'Background'
+        self.dropdown = ttk.Combobox(self.root, textvariable=self.sound_type)
+        self.dropdown['values'] = ("Tap", "Flush", "Shower", "Background")  # New option added
+        self.dropdown.pack()
+        
+        self.record_button = tk.Button(self.root, text="Record", command=self.record)
+        self.record_button.pack()
+        
+        self.list_input_devices()  # List available input devices
+        self.input_device_index = int(input("Select input device index: "))  # Prompt user to select device
+        
+        self.root.mainloop()
 
     def list_input_devices(self):
-        device_list = []
         device_count = self.p.get_device_count()
+        print("Available audio input devices:")
         for i in range(device_count):
             info = self.p.get_device_info_by_index(i)
-            if info['maxInputChannels'] > 0:
-                device_list.append((i, info['name']))
-        return [f"{i}: {name}" for i, name in device_list]
+            if info['maxInputChannels'] > 0:  # Only list input devices
+                print(f"{i}: {info['name']}")
 
-    def set_device_index(self):
-        device_info = self.device_var.get().split(":")
-        self.input_device_index = int(device_info[0])
+    def record(self):
+        frames = []
+        stream = self.p.open(format=self.format,
+                             channels=self.channels,
+                             rate=self.rate,
+                             input=True,
+                             input_device_index=self.input_device_index,  # Use selected input device
+                             frames_per_buffer=self.chunk)
+        
+        print("Recording...")
+        for _ in range(0, int(self.rate / self.chunk * self.record_seconds)):
+            data = stream.read(self.chunk)
+            frames.append(data)
+        print("Finished recording.")
+        
+        stream.stop_stream()
+        stream.close()
+        
+        # Determine the subdirectory based on the selected sound type
+        sound_type = self.sound_type.get()
+        if sound_type == "Flush":
+            subdirectory = "ClassA"
+        elif sound_type == "Tap":
+            subdirectory = "ClassB"
+        elif sound_type == "Shower":
+            subdirectory = "ClassC"
+        elif sound_type == "Background":
+            subdirectory = "ClassD"  # New subdirectory for Background
+        else:
+            print("Unknown sound type.")
+            return
+        
+        # Create the main audio directory if it doesn't exist
+        main_directory = "audio"
+        if not os.path.exists(main_directory):
+            os.makedirs(main_directory)
+        
+        # Create the specific class subdirectory if it doesn't exist
+        class_directory = os.path.join(main_directory, subdirectory)
+        if not os.path.exists(class_directory):
+            os.makedirs(class_directory)
+        
+        # Save the audio file in the appropriate subdirectory
+        filename = f"{sound_type}_{int(time.time())}.wav"
+        filepath = os.path.join(class_directory, filename)
+        
+        wf = wave.open(filepath, 'wb')
+        wf.setnchannels(self.channels)
+        wf.setsampwidth(self.p.get_sample_size(self.format))
+        wf.setframerate(self.rate)
+        wf.writeframes(b''.join(frames))
+        wf.close()
 
-# Function to create spectrogram from recorded audio and save it uniquely
-def create_spectrogram(file_path):
-    y, sr = librosa.load(file_path, sr=22050)
-    spect = librosa.feature.melspectrogram(y=y, sr=sr)
-    log_spect = librosa.power_to_db(spect, ref=np.max)
-    log_spect = np.resize(log_spect, (128, 128))
-
-    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    spect_path = os.path.join(spectrogram_dir, f"spectrogram_{timestamp}.npy")
-    np.save(spect_path, log_spect)
-
-    return log_spect.reshape(1, 128, 128, 1)
-
-# Function to record audio using selected device
-def record_audio(recorder, filename="recorded_audio.wav", duration=3, fs=44100):
-    recorder.set_device_index()
-    print("Recording...")
-    recording = sd.rec(int(duration * fs), samplerate=fs, channels=1, device=recorder.input_device_index)
-    sd.wait()
-    wavio.write(os.path.join(classify_dir, filename), recording, fs, sampwidth=2)
-    print("Recording complete.")
-
-# Function to classify audio and show confidence
-def classify_audio(recorder):
-    file_path = os.path.join(classify_dir, "recorded_audio.wav")
-    create_spectrogram(file_path)
-    spectrogram = create_spectrogram(file_path)
-    prediction = model.predict(spectrogram)
-    predicted_class = classes[np.argmax(prediction)]
-    confidence = prediction[0][np.argmax(prediction)]
-    show_result(predicted_class, confidence, prediction, spectrogram)
-
-# Function to display results and prompt for feedback
-def show_result(predicted_class, confidence, prediction_probs, spectrogram):
-    # ... (same as in previous code)
-    pass
-
-# Tkinter GUI setup
-root = tk.Tk()
-root.title("Audio Classifier")
-root.geometry("300x250")
-
-recorder = AudioRecorder(root)  # Initialize AudioRecorder for device selection
-record_button = tk.Button(root, text="Record Audio", command=lambda: [record_audio(recorder), classify_audio(recorder)])
-record_button.pack(pady=20)
-
-root.mainloop()
+if __name__ == "__main__":
+    AudioRecorder()
