@@ -1,90 +1,68 @@
-# DROPLETS v1
+# DROPLETS v2
 
 ## Overview
 
-v1 is the earliest source line in the repository. It is intended to build an audio classifier for bathroom sounds by recording labeled examples, converting each recording to a mel-spectrogram, and training a convolutional neural network.
-
-The project objective is broader than v1's checked implementation: the later versions move toward detecting bathroom water use, classifying it, applying volume estimates, and reporting to a mobile/cloud destination. v1 itself has no volume formula, Raspberry Pi product loop, or mobile-app integration.
+v2 extends v1 into a saved, four-class desktop classifier. The intent is to train a Keras CNN, save it to disk, record live audio, classify the recording, display confidence, and use a feedback GUI to update the model.
 
 ## Repository layout
 
-- `record.py`: Tkinter/PyAudio recording utility.
-- `model.py`: spectrogram preprocessing and CNN training.
-- `Audio/`: class-specific datasets.
-- `Trial/`: separate experimental scripts and trial WAV files.
+- `model.py`: dataset feature extraction and training.
+- `classify.py`: live record, inference, and feedback.
+- `record.py`: desktop dataset recorder.
+- `spectrogram.py`: spectrogram support.
+- `Audio/`: training datasets.
+- `spectrogram/` and `Classify/`: runtime/saved feature artifacts.
+- `audio_classification_model.h5`: saved classifier.
+- `feedback_log.txt`: feedback/log artifact.
 
-## High-level intended flow
+## Intended runtime flow
 
 ```text
-Tkinter/PyAudio recorder
-  -> WAV in Audio/<class>
+record.py / classify.py
+  -> WAV
   -> librosa mel-spectrogram
-  -> dB conversion
-  -> 128 x 128 array
-  -> Keras CNN
-  -> class probability
+  -> dB + 128 x 128 resize
+  -> CNN
+  -> class/confidence
+  -> feedback GUI
+  -> one-sample model update
 ```
 
-The root v1 scripts do not form a persistent end-to-end application: `model.py` does not save its model.
+## Training
 
-## Recording: `record.py`
+`model.py` reads `base_dir = "Audio"` and `classes = ["ClassA","ClassB","ClassC","ClassD"]`. `create_spectrogram(file_path)` loads at 22.05 kHz, makes a mel-spectrogram, converts to dB, resizes to 128 × 128, and saves a timestamp-named `.npy` in `spectrogram/`.
 
-`AudioRecorder.__init__()` configures:
+The arrays are reshaped to `(N,128,128,1)` and labels are four-way one-hot. The CNN is Conv32 → pool → Conv64 → pool → Conv64 → flatten → Dense64 → Dense4 softmax. It is trained for 10 epochs with Adam/categorical cross-entropy/accuracy and 20% validation.
 
-- `chunk = 1024`
-- `format = pyaudio.paInt16`
-- `channels = 1`
-- `rate = 44100`
-- `record_seconds = 5`
+The model is saved to `audio_classification_model.h5`.
 
-The Tkinter window has a dropdown for Tap, Flush, Shower, and Background. `record()` opens a stream, reads the configured number of chunks, closes it, maps the selection to `ClassA`–`ClassD`, creates `audio/<class>/`, and writes a timestamped WAV.
+## Runtime classification
 
-The selected mappings are:
+`classify.py` loads the HDF5 model and creates output directories. `record_audio()` records three seconds at 44.1 kHz through SoundDevice, writes `Classify/recorded_audio.wav` with Wavio, and `create_spectrogram()` converts it to the same 128 × 128 × 1 representation.
 
-- Flush → `ClassA`
-- Tap → `ClassB`
-- Shower → `ClassC`
-- Background → `ClassD`
+`classify_audio()` calls `model.predict`, takes argmax, prints/shows confidence and probability vector. The Tkinter feedback window defaults actual class to the prediction and offers an accuracy slider from -10 to 10.
 
-The recorder creates lowercase `audio/`, while `model.py` reads uppercase `Audio/`.
+## Feedback update
 
-## Training: `model.py`
+`adjust_weights()`:
 
-`create_spectrogram()`:
+1. maps actual class to index;
+2. converts slider score to `feedback_score/10`;
+3. creates weight `max(0.5,1+feedback_multiplier)`;
+4. scales a one-hot target;
+5. recompiles Adam 0.001/categorical cross-entropy;
+6. performs one fit epoch; and
+7. saves the model again.
 
-1. calls `librosa.load(file_path, sr=22050)`;
-2. creates `librosa.feature.melspectrogram`;
-3. converts to dB using `librosa.power_to_db(spect, ref=np.max)`; and
-4. resizes to 128 × 128 using `np.resize`.
+This is an online-feedback experiment. `feedback_log.txt` is present but the shown feedback callback does not clearly read or append it.
 
-The root script uses `classes = ["ClassA", "ClassB", "ClassC"]`. It enumerates those directories under `baseDir = "Audio"`, adds all directory entries, reshapes `X` to `(N,128,128,1)`, and creates three-way one-hot labels.
+## Data and path details
 
-The CNN is:
+- Relative paths are based on the process working directory.
+- Spectrogram `.npy` names use second-resolution timestamps and can collide.
+- The GUI creates `spectrogram/` and `Classify/` in the working directory.
+- `record.py` is for dataset collection rather than being the runtime model entry point.
 
-```text
-Conv2D(32,3x3,reLU)
-  -> MaxPool(2x2)
-  -> Conv2D(64,3x3,reLU)
-  -> MaxPool(2x2)
-  -> Conv2D(64,3x3,reLU)
-  -> Flatten
-  -> Dense(64,reLU)
-  -> Dense(3,softmax)
-```
+## Changes from v1
 
-It is compiled with Adam/categorical cross-entropy/accuracy and trained for 10 epochs with 20% validation split.
-
-## Data and file assumptions
-
-- `model.py` has no file-extension filter and attempts to process each directory entry.
-- The dataset is expected beside the script under `Audio/`.
-- Recorder output uses `audio/`, causing a working-directory/case mismatch on case-sensitive systems.
-- The model script includes no save call or runtime `predict()` entry point.
-
-## `Trial/`
-
-`Trial/` has independent `record.py`, `model.py`, `classify.py`, and trial WAV files. It is intended as a smaller experimental copy of the v1 classifier flow. It should be read as a separate trial rather than a maintained subproduct.
-
-## Changes relative to later versions
-
-v1 establishes the ClassA–D naming, desktop collection, mel-spectrogram features, and CNN direction. v2 adds a saved model and runtime feedback GUI; v3/v4 add augmentation and deeper regularized networks; v5 changes to amplitude/frequency representations; later versions add live monitoring and volume estimates.
+v2 adds `ClassD` (a class for background audio), model saving, live desktop classification, and feedback updating. v1's root training is unsaved and has no root runtime GUI; v2's saved-model and feedback workflow is a significant increase in product-like structure.
