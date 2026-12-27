@@ -1,33 +1,18 @@
-# DROPLETS v5
+# DROPLETS v6.o
 
-## Summary
+## Scope
 
-v5 is a major architecture change from v3/v4's single mel-spectrogram CNN to separate amplitude and frequency representations combined by a classifier.
+`v6.o` contains the implementation subversions. Model training/export code is distributed unevenly across copies, so `.pkl`/runtime compatibility should be resolved by comparing adjacent subdirectories.
 
 ## Subversions
 
-- [v5.o](v5.o/README.md): initial graph-generation and model scripts.
-- [v5.o.1](v5.o.1/README.md): file-based CLI combining.
-- [v5.o.2](v5.o.2/README.md): live capture combining.
-- [v5.o.3](v5.o.3/README.md): menu/file workflow.
+- o.1: amplitude/frequency `.pkl` hierarchical classifier.
+- o.1.5: closely related iteration/copy.
+- o.2: continuous subprocess record/classify loop.
+- o.3: integrated live monitor, usage, and ThingSpeak.
+- o.3_ADAPTED: adapted usage constants.
+- o.3E: single Thingspeak payload.
 
-## Shared intent
+## Intended progression
 
-```text
-WAV
- -> amplitude/waveform plot
- -> frequency/STFT plot
- -> RGB image preprocessing
- -> amplitude model
- -> frequency model
- -> combined classifier
- -> class
-```
-
-The subversions differ in live/file capture, 150 vs. 128 image size, and label mappings.
-
-## Significant changes
-
-v5 removes the direct mel-spectrogram CNN as the only checked architecture and tests whether amplitude and frequency views improve or clarify classification. v6 later changes to raw amplitude/FFT vectors and serialized `.pkl` estimators rather than image CNNs.
-
-No v5 subdirectory implements the DROPLETS volume formula or an integrated Pi/mobile product.
+o.1 establishes features/models. o.2 establishes repeated execution. o.3 establishes the intended end-device loop and cloud reporting. Adapted/experimental copies change constants or isolate only HTTP.
