@@ -1,18 +1,33 @@
-# DROPLETS v6.o
+# DROPLETS v7.oE
 
-## Scope
+## Summary
 
-`v6.o` contains the implementation subversions. Model training/export code is distributed unevenly across copies, so `.pkl`/runtime compatibility should be resolved by comparing adjacent subdirectories.
+v7.oE is a product-oriented snapshot. `App/` contains an Android APK and assets; `Product/` contains the Python monitoring/classification implementation and setup files.
 
-## Subversions
+The intended system is a mobile-facing app paired with the Python/device side.
 
-- o.1: amplitude/frequency `.pkl` hierarchical classifier.
-- o.1.5: closely related iteration/copy.
-- o.2: continuous subprocess record/classify loop.
-- o.3: integrated live monitor, usage, and ThingSpeak.
-- o.3_ADAPTED: adapted usage constants.
-- o.3E: single Thingspeak payload.
+## Layout
 
-## Intended progression
+- `App/DROPLETS.apk`: packaged Android application.
+- `App/Assets/`: fonts/assets.
+- `Product/`: Python monitor, classifier, setup, requirements, and copied `venv`.
 
-o.1 establishes features/models. o.2 establishes repeated execution. o.3 establishes the intended end-device loop and cloud reporting. Adapted/experimental copies change constants or isolate only HTTP.
+## Python intended flow
+
+The product side follows adapted v6:
+
+```text
+microphone
+ -> RMS gate
+ -> 5-second WAV
+ -> hierarchical .pkl classifier
+ -> event mapping
+ -> fixed usage estimate
+ -> ThingSpeak update
+```
+
+See [Product/README.md](Product/README.md).
+
+## Significance
+
+v7.oE is the most explicit product/package snapshot before v8's MFCC redesign and v9's later monitor copy. E is repository naming and is not given a formal meaning by source.
